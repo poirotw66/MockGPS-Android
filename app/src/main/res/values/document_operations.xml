@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reading_document">Reading file…</string>
+    <string name="writing_document">Writing file…</string>
+    <string name="write_document_failed">Unable to write the selected file.</string>
+</resources>

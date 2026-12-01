@@ -1,6 +1,8 @@
 package com.sora.mockgps.feature.map
 
 import android.app.Application
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -271,7 +273,7 @@ class MapViewModel @JvmOverloads constructor(
 
     fun exportFavoritesBackup() {
         viewModelScope.launch {
-            runCatching { favoriteRepository.exportBackup() }
+            runCatching { withContext(Dispatchers.Default) { favoriteRepository.exportBackup() } }
                 .onSuccess { json ->
                     mutableUiState.update {
                         it.copy(
@@ -297,7 +299,7 @@ class MapViewModel @JvmOverloads constructor(
 
     fun restoreFavoritesBackup(serialized: String, replaceExisting: Boolean = false) {
         viewModelScope.launch {
-            runCatching { favoriteRepository.restoreBackup(serialized, replaceExisting) }
+            runCatching { withContext(Dispatchers.Default) { favoriteRepository.restoreBackup(serialized, replaceExisting) } }
                 .onSuccess { restored ->
                     mutableUiState.update {
                         it.copy(
@@ -342,6 +344,10 @@ class MapViewModel @JvmOverloads constructor(
         routing.restoreRouteBackup(serialized, replaceExisting)
     fun exportPlannedRouteGpx(name: String? = null) = routing.exportPlannedRouteGpx(name)
     fun importGpx(serialized: String) = routing.importGpx(serialized)
+    fun selectGpxSegment(index: Int) = routing.selectGpxSegment(index)
+    fun dismissGpxSegments() = routing.dismissGpxSegments()
+    internal var pendingRouteExport: RouteExport? = null
+
     fun consumeRouteOperationResult() = routing.consumeRouteOperationResult()
     fun beginRoutePlanning() = routing.beginRoutePlanning()
     fun setRouteOrigin(coordinate: Coordinate) = routing.setRouteOrigin(coordinate)

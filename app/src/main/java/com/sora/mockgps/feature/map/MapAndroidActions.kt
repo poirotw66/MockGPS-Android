@@ -12,6 +12,9 @@ import com.sora.mockgps.core.model.Coordinate
 import com.sora.mockgps.route.JoystickSpeed
 import com.sora.mockgps.service.MockLocationForegroundService
 import com.sora.mockgps.service.ServiceSessionToken
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 
 internal fun Context.requiredRuntimePermissions(notificationPermissionHandled: Boolean): List<String> = buildList {
     if (!hasLocationPermission()) {
@@ -95,11 +98,13 @@ internal fun classifyForegroundServiceStartFailure(failure: Throwable): Foregrou
 internal fun Context.isGranted(permission: String): Boolean =
     ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
-internal fun Context.readText(uri: Uri): String = contentResolver.openInputStream(uri)?.use { stream ->
-    stream.readBoundedUtf8(MAX_SAF_IMPORT_BYTES)
-} ?: error("The selected file could not be opened.")
+internal suspend fun Context.readText(uri: Uri): String = runInterruptible(Dispatchers.IO) {
+    contentResolver.openInputStream(uri)?.use { stream ->
+        stream.readBoundedUtf8(MAX_SAF_IMPORT_BYTES)
+    } ?: error("The selected file could not be opened.")
+}
 
-internal fun Context.writeText(uri: Uri, content: String) {
+internal suspend fun Context.writeText(uri: Uri, content: String) = withContext(Dispatchers.IO) {
     require(content.toByteArray(Charsets.UTF_8).size <= MAX_SAF_EXPORT_BYTES) { "Export is too large." }
     val stream = contentResolver.openOutputStream(uri, "wt") ?: error("The selected file could not be written.")
     stream.bufferedWriter().use { it.write(content) }

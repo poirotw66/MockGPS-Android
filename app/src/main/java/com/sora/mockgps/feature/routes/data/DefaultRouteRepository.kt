@@ -57,17 +57,16 @@ class DefaultRouteRepository(
         val sourcePoints = RouteGeometryCodec.decode(source.geometry)
         val reversedName = name?.let(RouteDataValidator::name) ?: "${source.name.take(89)} (reverse)"
         val now = clock.currentTimeMillis()
-        val routeId = dao.insertSavedRoute(
+        return dao.insertReversedRoute(
             SavedRouteEntity(
                 name = RouteDataValidator.name(reversedName),
                 geometry = RouteGeometryCodec.encode(sourcePoints.asReversed()),
                 distanceMeters = source.distanceMeters,
                 createdAt = now,
                 updatedAt = now,
-                reversedFromRouteId = source.id,
             ),
-        )
-        return requireNotNull(dao.getSavedRoute(routeId)) { "Reversed route could not be read back." }.toDomain()
+            sourceId = source.id,
+        ).toDomain()
     }
 
     override suspend fun deleteSavedRoute(id: Long): Boolean = dao.deleteSavedRoute(id) > 0

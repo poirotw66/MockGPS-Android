@@ -5,6 +5,7 @@ import com.sora.mockgps.service.MockLocationForegroundService
 import com.sora.mockgps.route.PlannedRoute
 import com.sora.mockgps.route.RouteTransportMode
 import com.sora.mockgps.feature.search.PlaceSearchResult
+import com.sora.mockgps.feature.routes.domain.GpxSegment
 
 /** Immutable state rendered by the map selection screen. */
 data class MapUiState(
@@ -36,6 +37,7 @@ data class MapUiState(
     val activeRouteName: String? = null,
     /** One-shot success/failure/export event for route persistence and interchange UI. */
     val routeOperationResult: RouteOperationResult? = null,
+    val gpxSegments: List<GpxSegment> = emptyList(),
     val placeSearchQuery: String = "",
     val isPlaceSearching: Boolean = false,
     val placeSearchPhase: com.sora.mockgps.feature.search.PlaceSearchPhase =
@@ -90,6 +92,7 @@ data class RouteOperationResult(
     val message: String,
     val isError: Boolean = false,
     val export: RouteExport? = null,
+    val showRoutePreview: Boolean = false,
 )
 
 data class RouteExport(

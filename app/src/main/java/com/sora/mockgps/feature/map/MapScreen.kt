@@ -1,6 +1,7 @@
 package com.sora.mockgps.feature.map
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -95,6 +96,8 @@ import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.log2
 import com.google.android.gms.ads.MobileAds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -128,10 +131,15 @@ import org.maplibre.compose.style.BaseStyle
 import org.maplibre.compose.util.ClickResult
 import org.maplibre.spatialk.geojson.Position
 
+private enum class DocumentOperation(val titleResource: Int) {
+    Read(R.string.reading_document),
+    Write(R.string.writing_document),
+}
+
 @Composable
 fun MapScreen(viewModel: MapViewModel = viewModel()) {
     val context = LocalContext.current
-    val exportRouteFailed = stringResource(R.string.export_route_failed)
+    val writeDocumentFailed = stringResource(R.string.write_document_failed)
     val readGpxFailed = stringResource(R.string.read_gpx_failed)
     val readBackupFailed = stringResource(R.string.read_backup_failed)
     val currentLocationUnavailable = stringResource(R.string.current_location_unavailable)
@@ -163,7 +171,8 @@ fun MapScreen(viewModel: MapViewModel = viewModel()) {
     var renameSavedRoute by remember { mutableStateOf<SavedRouteSummary?>(null) }
     var duplicateSavedRoute by remember { mutableStateOf<SavedRouteSummary?>(null) }
     var saveRouteName by remember { mutableStateOf(false) }
-    var pendingRouteExport by remember { mutableStateOf<RouteExport?>(null) }
+    var documentOperation by remember { mutableStateOf<DocumentOperation?>(null) }
+    var documentJob by remember { mutableStateOf<Job?>(null) }
     var pendingRecentRoute by remember { mutableStateOf(false) }
     var selectingRouteWaypoint by rememberSaveable { mutableStateOf(false) }
     var showAutoJourney by rememberSaveable { mutableStateOf(false) }
@@ -188,36 +197,58 @@ fun MapScreen(viewModel: MapViewModel = viewModel()) {
     var adsInitialized by remember { mutableStateOf(false) }
     var bannerLoadToken by remember { mutableStateOf(0) }
 
+    fun runDocumentOperation(
+        operation: DocumentOperation,
+        failureMessage: String,
+        execute: suspend () -> Unit,
+    ) {
+        if (documentOperation != null) return
+        documentOperation = operation
+        documentJob = coroutineScope.launch {
+            try {
+                execute()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(context, failureMessage, Toast.LENGTH_LONG).show()
+            } finally {
+                documentOperation = null
+                documentJob = null
+            }
+        }
+    }
+
     val createRouteFileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
-        val export = pendingRouteExport
-        pendingRouteExport = null
-        if (uri != null && export != null) {
-            runCatching { context.writeText(uri, export.content) }
-                .onFailure { Toast.makeText(context, exportRouteFailed, Toast.LENGTH_LONG).show() }
+        val export = viewModel.pendingRouteExport
+        viewModel.pendingRouteExport = null
+        if (uri != null) {
+            runDocumentOperation(DocumentOperation.Write, writeDocumentFailed) {
+                checkNotNull(export)
+                context.writeText(uri, export.content)
+            }
         }
-        viewModel.consumeRouteOperationResult()
     }
     val importGpxLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { selected ->
-            runCatching { context.readText(selected) }
-                .onSuccess(viewModel::importGpx)
-                .onFailure { Toast.makeText(context, readGpxFailed, Toast.LENGTH_LONG).show() }
+            runDocumentOperation(DocumentOperation.Read, readGpxFailed) {
+                viewModel.importGpx(context.readText(selected))
+            }
         }
     }
     val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { selected ->
-            runCatching { context.readText(selected) }
-                .onSuccess { viewModel.restoreRouteBackup(it) }
-                .onFailure { Toast.makeText(context, readBackupFailed, Toast.LENGTH_LONG).show() }
+            runDocumentOperation(DocumentOperation.Read, readBackupFailed) {
+                viewModel.restoreRouteBackup(context.readText(selected))
+            }
         }
     }
     val importFavoritesBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { selected ->
-            runCatching { context.readText(selected) }
-                .onSuccess { viewModel.restoreFavoritesBackup(it) }
-                .onFailure { Toast.makeText(context, readBackupFailed, Toast.LENGTH_LONG).show() }
+            runDocumentOperation(DocumentOperation.Read, readBackupFailed) {
+                viewModel.restoreFavoritesBackup(context.readText(selected))
+            }
         }
     }
 
@@ -420,12 +451,17 @@ fun MapScreen(viewModel: MapViewModel = viewModel()) {
 
     LaunchedEffect(uiState.routeOperationResult) {
         uiState.routeOperationResult?.let { result ->
+            if (result.showRoutePreview) showRouteLibrary = false
             Toast.makeText(context, result.message, if (result.isError) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
-            if (result.export == null) {
-                viewModel.consumeRouteOperationResult()
-            } else {
-                pendingRouteExport = result.export
-                createRouteFileLauncher.launch(result.export.fileName)
+            viewModel.consumeRouteOperationResult()
+            if (result.export != null) {
+                viewModel.pendingRouteExport = result.export
+                try {
+                    createRouteFileLauncher.launch(result.export.fileName)
+                } catch (_: ActivityNotFoundException) {
+                    viewModel.pendingRouteExport = null
+                    Toast.makeText(context, writeDocumentFailed, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -457,6 +493,22 @@ fun MapScreen(viewModel: MapViewModel = viewModel()) {
                 else -> Unit
             }
         }
+    }
+    documentOperation?.let { operation ->
+        AlertDialog(
+            onDismissRequest = {
+                if (operation == DocumentOperation.Read) documentJob?.cancel()
+            },
+            title = { Text(stringResource(operation.titleResource)) },
+            text = { CircularProgressIndicator() },
+            confirmButton = {
+                if (operation == DocumentOperation.Read) {
+                    TextButton(onClick = { documentJob?.cancel() }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            },
+        )
     }
     serviceError?.let { error ->
         ServiceErrorDialog(
@@ -540,7 +592,13 @@ fun MapScreen(viewModel: MapViewModel = viewModel()) {
             onDismiss = { showFavorites = false },
         )
     }
-    if (showRouteLibrary) {
+    if (uiState.gpxSegments.isNotEmpty()) {
+        GpxSegmentPicker(
+            segments = uiState.gpxSegments,
+            onSelect = viewModel::selectGpxSegment,
+            onDismiss = viewModel::dismissGpxSegments,
+        )
+    } else if (showRouteLibrary) {
         RouteLibraryDialog(
             savedRoutes = savedRoutes,
             recentRoutes = recentRoutes,

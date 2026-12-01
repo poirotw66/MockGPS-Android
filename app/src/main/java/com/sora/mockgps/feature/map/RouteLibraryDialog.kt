@@ -30,9 +30,46 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import com.sora.mockgps.R
+import com.sora.mockgps.feature.routes.domain.GpxSegment
 import com.sora.mockgps.feature.routes.domain.RecentRouteSummary
 import com.sora.mockgps.feature.routes.domain.SavedRouteSummary
 import java.util.Locale
+
+@Composable
+internal fun GpxSegmentPicker(
+    segments: List<GpxSegment>,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.gpx_segment_picker_title)) },
+        text = {
+            LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                items(segments.size) { index ->
+                    val segment = segments[index]
+                    TextButton(onClick = { onSelect(index) }, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(segment.route.name)
+                            Text(
+                                stringResource(
+                                    R.string.gpx_segment_details,
+                                    segment.trackNumber,
+                                    segment.segmentNumber,
+                                    segment.route.simplifiedFromPointCount ?: segment.route.points.size,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
 
 @Composable
 internal fun RouteLibraryDialog(

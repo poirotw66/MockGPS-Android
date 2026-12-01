@@ -39,6 +39,12 @@ data class RecentRouteSummary(
     val usedAt: Long,
 )
 
+data class GpxSegment(
+    val trackNumber: Int,
+    val segmentNumber: Int,
+    val route: ImportedRoute,
+)
+
 data class ImportedRoute(
     val name: String,
     val points: List<Coordinate>,

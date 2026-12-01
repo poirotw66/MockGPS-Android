@@ -1,6 +1,7 @@
 package com.sora.mockgps.feature.routes.data
 
 import com.sora.mockgps.core.model.Coordinate
+import com.sora.mockgps.feature.routes.domain.GpxSegment
 import com.sora.mockgps.feature.routes.domain.ImportedRoute
 import com.sora.mockgps.feature.routes.domain.RecentRoute
 import com.sora.mockgps.feature.routes.domain.RouteBackup
@@ -14,6 +15,7 @@ import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 import org.xml.sax.InputSource
+import org.w3c.dom.Element
 
 /** Strict limits shared by database input, GPX import, and JSON backup restore. */
 internal object RouteDataValidator {
@@ -97,7 +99,9 @@ object RouteGpxInterchange {
         }
     }
 
-    fun import(serialized: String): ImportedRoute {
+    fun import(serialized: String): ImportedRoute = importSegments(serialized).single().route
+
+    fun importSegments(serialized: String, unnamedTrack: String = "Imported route"): List<GpxSegment> {
         require(serialized.length <= MAX_GPX_LENGTH) { "GPX file is too large." }
         require(!serialized.contains("<!DOCTYPE", ignoreCase = true) && !serialized.contains("<!ENTITY", ignoreCase = true)) {
             "GPX files cannot contain document type or entity declarations."
@@ -110,27 +114,50 @@ object RouteGpxInterchange {
             runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
         }
         val document = factory.newDocumentBuilder().parse(InputSource(StringReader(serialized)))
-        require(document.documentElement?.localName == "gpx") { "GPX root element must be gpx." }
-        val trackPoints = document.getElementsByTagNameNS("*", "trkpt").let { nodes ->
-            (0 until nodes.length).map { index -> nodes.item(index) }
+        val root = document.documentElement
+        require(root?.localName == "gpx") { "GPX root element must be gpx." }
+        val segments = buildList {
+            root.childrenNamed("trk").forEachIndexed { trackIndex, track ->
+                val routeName = track.childrenNamed("name").firstOrNull()?.textContent
+                    ?.takeIf { it.isNotBlank() } ?: unnamedTrack
+                track.childrenNamed("trkseg").forEachIndexed { segmentIndex, segment ->
+                    val points = segment.childrenNamed("trkpt")
+                    if (points.size >= 2) {
+                        add(GpxSegment(trackIndex + 1, segmentIndex + 1, importSegment(routeName, points)))
+                    }
+                }
+            }
         }
-        require(trackPoints.isNotEmpty()) { "GPX file does not contain a track." }
+        require(segments.isNotEmpty()) { "A route must contain 2 to ${RouteDataValidator.MAX_POINTS} points." }
+        return segments
+    }
+
+    private fun Element.childrenNamed(name: String): List<Element> = buildList {
+        val parentNamespace = namespaceURI
+        val nodes = childNodes
+        for (index in 0 until nodes.length) {
+            val child = nodes.item(index)
+            if (child is Element && child.localName == name && child.namespaceURI == parentNamespace) {
+                add(child)
+            }
+        }
+    }
+
+    private fun importSegment(routeName: String, trackPoints: List<Element>): ImportedRoute {
         val points = trackPoints.map { node ->
-            val attributes = node.attributes
-            val latitude = attributes.getNamedItem("lat")?.nodeValue?.toDoubleOrNull()
-            val longitude = attributes.getNamedItem("lon")?.nodeValue?.toDoubleOrNull()
-            require(latitude != null && longitude != null) { "Every GPX track point needs latitude and longitude." }
+            val latitude = node.getAttribute("lat").toDoubleOrNull()
+            val longitude = node.getAttribute("lon").toDoubleOrNull()
+            require(latitude != null && latitude in -90.0..90.0 &&
+                longitude != null && longitude in -180.0..180.0
+            ) { "Every GPX track point needs valid latitude and longitude." }
             Coordinate(latitude, longitude)
         }
-        require(points.size >= 2) { "A route must contain 2 to ${RouteDataValidator.MAX_POINTS} points." }
         val simplifiedFrom = points.size.takeIf { it > RouteDataValidator.MAX_POINTS }
         val limitedPoints = if (simplifiedFrom != null) {
             RoutePointSimplifier.simplifyToMaxPoints(points, RouteDataValidator.MAX_POINTS)
         } else {
             points
         }
-        val routeName = document.getElementsByTagNameNS("*", "name")
-            .item(0)?.textContent?.takeIf { it.isNotBlank() } ?: "Imported route"
         return ImportedRoute(
             name = RouteDataValidator.name(routeName),
             points = RouteDataValidator.points(limitedPoints),
@@ -168,14 +195,18 @@ object RouteBackupJson {
         val ids = saved.map(SavedRoute::id)
         require(ids.size == ids.toSet().size) { "Backup contains duplicate saved route IDs." }
         val savedIds = ids.toSet()
-        require(saved.all { it.reversedFromRouteId == null || it.reversedFromRouteId in savedIds }) {
-            "Backup contains a reversed route with an unknown source."
+        val savedWithAvailableSources = saved.map { route ->
+            if (route.reversedFromRouteId != null && route.reversedFromRouteId !in savedIds) {
+                route.copy(reversedFromRouteId = null)
+            } else {
+                route
+            }
         }
         val recent = root.required("recentRoutes").array("recentRoutes").mapIndexed { index, value ->
             value.recentRoute("recentRoutes[$index]", savedIds)
         }
         require(recent.size <= 50) { "Backup contains more than 50 recent routes." }
-        return RouteBackup(saved, recent)
+        return RouteBackup(savedWithAvailableSources, recent)
     }
 
     private fun SavedRoute.savedJson(): String = "{" + listOf(

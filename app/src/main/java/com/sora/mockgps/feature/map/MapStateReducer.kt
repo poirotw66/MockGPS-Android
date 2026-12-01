@@ -1,7 +1,9 @@
 package com.sora.mockgps.feature.map
 
 import com.sora.mockgps.core.model.Coordinate
+import com.sora.mockgps.feature.routes.domain.ImportedRoute
 import com.sora.mockgps.route.PlannedRoute
+import com.sora.mockgps.route.RoutePolyline
 import com.sora.mockgps.route.RouteTransportMode
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.spatialk.geojson.Position
@@ -72,6 +74,15 @@ internal object MapStateReducer {
             activeSavedRouteId = savedRouteId,
         )
     }
+
+    fun dismissedGpxSegments(state: MapUiState): MapUiState = state.copy(gpxSegments = emptyList())
+
+    fun loadedGpxPreview(state: MapUiState, route: ImportedRoute, message: String): MapUiState =
+        loadedRoutePreview(state, route.points, RoutePolyline(route.points).totalDistanceMeters, route.name, null)
+            .copy(
+                gpxSegments = emptyList(),
+                routeOperationResult = RouteOperationResult(message, showRoutePreview = true),
+            )
 
     private fun Coordinate.isValid(): Boolean =
         latitude.isFinite() && latitude in -90.0..90.0 &&

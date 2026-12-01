@@ -292,6 +292,9 @@
     <string name="gpx_import_file_too_large">GPX 檔案過大，無法匯入。</string>
     <string name="gpx_import_invalid_point_count">GPX 軌跡點數須介於 2 到 %1$d。</string>
     <string name="gpx_import_failed">無法匯入 GPX 檔案。</string>
+    <string name="gpx_segment_picker_title">選擇 GPX 軌跡區段</string>
+    <string name="gpx_unnamed_track">匯入的路線</string>
+    <string name="gpx_segment_details">軌跡 %1$d · 區段 %2$d · %3$d 個點</string>
     <string name="mock_error_title">無法啟動模擬位置</string>
     <string name="mock_error_generic">模擬位置工作階段已停止。請檢查定位服務後再試一次。</string>
     <string name="mock_error_setup_required">請在開發人員選項中將 BloomWalk GPS 設為模擬位置應用程式，然後再試一次。</string>

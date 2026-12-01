@@ -6,6 +6,7 @@ import com.sora.mockgps.R
 import com.sora.mockgps.core.model.Coordinate
 import com.sora.mockgps.feature.routes.data.RouteDataValidator
 import com.sora.mockgps.feature.routes.data.RouteGpxInterchange
+import com.sora.mockgps.feature.routes.domain.ImportedRoute
 import com.sora.mockgps.feature.routes.domain.RouteRepository
 import com.sora.mockgps.route.PlannedRoute
 import com.sora.mockgps.route.RoutePolyline
@@ -22,9 +23,11 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Owns route library CRUD, bicycle/auto-journey planning, and related UiState updates.
@@ -39,6 +42,7 @@ internal class MapRoutingCoordinator(
     private val searchLocale: () -> Locale,
 ) {
     private var routePlanningJob: Job? = null
+    private var gpxImportJob: Job? = null
     private var automaticJourneyOptions: AutoJourneyOptions? = null
 
     fun savePlannedRoute(name: String) {
@@ -194,7 +198,7 @@ internal class MapRoutingCoordinator(
 
     fun exportRouteBackup() {
         scope.launch {
-            runCatching { routeRepository.exportBackup() }
+            runCatching { withContext(Dispatchers.Default) { routeRepository.exportBackup() } }
                 .onSuccess { json ->
                     uiState.update {
                         it.copy(
@@ -211,7 +215,7 @@ internal class MapRoutingCoordinator(
 
     fun restoreRouteBackup(serialized: String, replaceExisting: Boolean = false) {
         scope.launch {
-            runCatching { routeRepository.restoreBackup(serialized, replaceExisting) }
+            runCatching { withContext(Dispatchers.Default) { routeRepository.restoreBackup(serialized, replaceExisting) } }
                 .onSuccess { restored ->
                     uiState.update {
                         it.copy(
@@ -236,7 +240,7 @@ internal class MapRoutingCoordinator(
         scope.launch {
             runCatching {
                 val routeName = name ?: state.activeRouteName ?: defaultRouteName()
-                routeName to RouteGpxInterchange.export(routeName, route.points)
+                routeName to withContext(Dispatchers.Default) { RouteGpxInterchange.export(routeName, route.points) }
             }.onSuccess { (routeName, gpx) ->
                 uiState.update {
                     it.copy(
@@ -251,23 +255,22 @@ internal class MapRoutingCoordinator(
     }
 
     fun importGpx(serialized: String) {
-        scope.launch {
-            runCatching { RouteGpxInterchange.import(serialized) }
-                .onSuccess { imported ->
-                    loadRoutePreview(imported.points, routeDistance(imported.points), imported.name, null)
-                    val message = imported.simplifiedFromPointCount?.let { originalCount ->
-                        localized(
-                            R.string.gpx_imported_simplified,
-                            imported.name,
-                            originalCount,
-                            imported.points.size,
-                        )
-                    } ?: localized(R.string.gpx_imported, imported.name)
-                    uiState.update {
-                        it.copy(routeOperationResult = RouteOperationResult(message))
+        gpxImportJob?.cancel()
+        dismissGpxSegments()
+        gpxImportJob = scope.launch {
+            val unnamedTrack = localized(R.string.gpx_unnamed_track)
+            runCatching {
+                withContext(Dispatchers.Default) { RouteGpxInterchange.importSegments(serialized, unnamedTrack) }
+            }
+                .onSuccess { segments ->
+                    if (segments.size == 1) {
+                        previewGpxSegment(segments.single().route)
+                    } else {
+                        uiState.update { it.copy(gpxSegments = segments) }
                     }
                 }
                 .onFailure { failure ->
+                    if (failure is CancellationException) throw failure
                     val message = when {
                         failure.message?.contains("too large", ignoreCase = true) == true ->
                             localized(R.string.gpx_import_file_too_large)
@@ -278,6 +281,28 @@ internal class MapRoutingCoordinator(
                     setRouteOperationError(message)
                 }
         }
+    }
+
+    fun selectGpxSegment(index: Int) {
+        val segment = uiState.value.gpxSegments.getOrNull(index) ?: return
+        previewGpxSegment(segment.route)
+    }
+
+    fun dismissGpxSegments() {
+        uiState.update(MapStateReducer::dismissedGpxSegments)
+    }
+
+    private fun previewGpxSegment(imported: ImportedRoute) {
+        routePlanningJob?.cancel()
+        val message = imported.simplifiedFromPointCount?.let { originalCount ->
+            localized(
+                R.string.gpx_imported_simplified,
+                imported.name,
+                originalCount,
+                imported.points.size,
+            )
+        } ?: localized(R.string.gpx_imported, imported.name)
+        uiState.update { MapStateReducer.loadedGpxPreview(it, imported, message) }
     }
 
     fun consumeRouteOperationResult() {
@@ -761,7 +786,6 @@ internal class MapRoutingCoordinator(
     }
 }
 
-private fun routeDistance(points: List<Coordinate>): Double = RoutePolyline(points).totalDistanceMeters
 
 private fun Throwable.routingFailureCause(): Throwable =
     (this as? RoutingUnavailableException)?.cause ?: this

@@ -57,6 +57,9 @@ interface RouteDao {
     @Query("UPDATE recent_routes SET savedRouteId = NULL WHERE savedRouteId = :savedRouteId")
     suspend fun detachRecentRoutes(savedRouteId: Long): Int
 
+    @Query("UPDATE saved_routes SET reversedFromRouteId = NULL WHERE reversedFromRouteId = :sourceId")
+    suspend fun detachReversedRoutes(sourceId: Long): Int
+
     @Query(
         "DELETE FROM recent_routes WHERE id NOT IN " +
             "(SELECT id FROM recent_routes ORDER BY usedAt DESC, id DESC LIMIT :maxEntries)",
@@ -69,7 +72,14 @@ interface RouteDao {
     @Transaction
     suspend fun deleteSavedRoute(id: Long): Int {
         detachRecentRoutes(id)
+        detachReversedRoutes(id)
         return deleteSavedRouteById(id)
+    }
+
+    @Transaction
+    suspend fun insertReversedRoute(entity: SavedRouteEntity, sourceId: Long): SavedRouteEntity {
+        val route = entity.copy(reversedFromRouteId = getSavedRoute(sourceId)?.id)
+        return route.copy(id = insertSavedRoute(route))
     }
 
     @Transaction

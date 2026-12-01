@@ -222,6 +222,8 @@ private suspend fun Context.awaitFusedCurrentLocation(): Location? {
                 .addOnFailureListener { finish(null) }
                 .addOnCanceledListener { finish(null) }
         }
+    } catch (_: SecurityException) {
+        null
     } finally {
         cancellation.cancel()
     }

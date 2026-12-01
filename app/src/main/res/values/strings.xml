@@ -309,6 +309,9 @@
     <string name="gpx_import_file_too_large">The GPX file is too large to import.</string>
     <string name="gpx_import_invalid_point_count">The GPX track must contain between 2 and %1$d points.</string>
     <string name="gpx_import_failed">Unable to import the GPX file.</string>
+    <string name="gpx_segment_picker_title">Choose a GPX segment</string>
+    <string name="gpx_unnamed_track">Imported route</string>
+    <string name="gpx_segment_details">Track %1$d · Segment %2$d · Points: %3$d</string>
     <string name="action_remove_ads">Remove ads</string>
     <string name="action_about_privacy">About and privacy</string>
     <string name="remove_ads_title">Remove ads permanently</string>

@@ -1,6 +1,8 @@
 package com.sora.mockgps.feature.map
 
 import com.sora.mockgps.core.model.Coordinate
+import com.sora.mockgps.feature.routes.domain.GpxSegment
+import com.sora.mockgps.feature.routes.domain.ImportedRoute
 import com.sora.mockgps.route.PlannedRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -11,6 +13,28 @@ import org.maplibre.spatialk.geojson.Position
 class MapUiStateTest {
     private val start = Coordinate(25.033964, 121.564468)
     private val destination = Coordinate(25.032691, 121.562697)
+
+    @Test
+    fun `selecting a GPX segment previews only that geometry and closes the picker`() {
+        val existing = ImportedRoute("Morning", listOf(start, destination))
+        val selected = ImportedRoute("Evening", listOf(Coordinate(49.0, 2.0), Coordinate(49.01, 2.0)))
+        val state = MapUiState(gpxSegments = listOf(GpxSegment(1, 1, existing), GpxSegment(2, 1, selected)))
+
+        val preview = MapStateReducer.loadedGpxPreview(state, selected, "Imported Evening")
+
+        assertEquals(selected.points, preview.plannedRoute?.points)
+        assertEquals(selected.name, preview.activeRouteName)
+        assertTrue(preview.gpxSegments.isEmpty())
+        assertEquals(true, preview.routeOperationResult?.showRoutePreview)
+    }
+
+    @Test
+    fun `dismissing a GPX picker preserves the existing preview`() {
+        val existing = MapStateReducer.loadedRoutePreview(MapUiState(), listOf(start, destination), 250.0, "Saved", 1)
+        val pending = existing.copy(gpxSegments = listOf(GpxSegment(1, 1, ImportedRoute("GPX", listOf(start, destination)))))
+
+        assertEquals(existing, MapStateReducer.dismissedGpxSegments(pending))
+    }
 
     @Test
     fun `route planning exposes one explicit step at a time`() {

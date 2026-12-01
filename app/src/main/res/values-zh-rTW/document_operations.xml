@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reading_document">正在讀取檔案…</string>
+    <string name="writing_document">正在寫入檔案…</string>
+    <string name="write_document_failed">無法寫入所選檔案。</string>
+</resources>
